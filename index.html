@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cuina</title>
+<meta name="theme-color" content="#FFC59E">
+<meta name="color-scheme" content="light">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cuina">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/app-192.png">
+<link rel="apple-touch-icon" href="icons/app-180.png">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<div id="login" hidden>
+  <img src="icons/app-192.png" alt="">
+  <h1>Cuina</h1>
+  <p id="lhelp"></p>
+  <button id="lbtn" class="btn main"></button>
+  <form id="lpath" hidden><label id="lpl" for="lpi"></label><input id="lpi" type="text" autocomplete="off"><button class="btn main" id="lpb"></button></form>
+  <p id="lmsg" role="alert"></p>
+</div>
+<div id="app" hidden>
+  <header id="top">
+    <img id="logo" src="icons/app-192.png" alt="">
+    <nav id="tabs"><button id="tR" class="tab"><img src="icons/receptes.png" alt=""><span></span></button><button id="tC" class="tab"><img src="icons/compra.png" alt=""><span></span></button></nav>
+    <button id="mbtn" class="ib" aria-haspopup="true">☰</button>
+    <div id="menu" hidden></div>
+  </header>
+  <div id="banner" hidden></div>
+  <main id="vR"><div class="tools"><input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="filt"><select id="fP"></select><select id="fC"></select><select id="fL"></select><button id="fF" class="fb" aria-pressed="false">♥</button></div></div><p id="cnt" class="cnt"></p><div id="grid"></div></main>
+  <main id="vC" hidden><div class="tools"><select id="ls"></select><div class="filt"><select id="sh"></select><button id="hd" class="fb wide" aria-pressed="false"></button></div></div><div id="prog"><div id="pbar"><i></i></div><p id="ptx" class="cnt"></p></div><div id="items"></div></main>
+</div>
+<section id="rec" hidden></section>
+<script src="config.js?v=1"></script>
+<script src="core.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
