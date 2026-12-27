@@ -174,6 +174,20 @@
   }
   function mins(n) { var h = Math.floor(n / 60), m = n % 60; return [h ? h + (h === 1 ? ' hora' : T(' hores', ' horas')) : '', m ? m + T(' minuts', ' minutos') : ''].filter(Boolean).join(' '); }
   function setFs(d) { fs = Math.min(1.7, Math.max(.8, Math.round((fs + d) * 100) / 100)); ls('fs', String(fs)); $('#rec').style.setProperty('--fs', fs); }
+  // --- enviar la recepta: text amb les quantitats que es veuen a la pantalla
+  function recText(r) {
+    var o = [r.nom.toUpperCase(), ''], ap = '', pt = Core.porcText(r.porc, K), n = o.length;
+    if (pt) o.push((pt.charAt(0) === '×' ? T('Quantitats ', 'Cantidades ') : T('Porcions: ', 'Porciones: ')) + pt); if (r.prep) o.push(T('Preparació: ', 'Preparación: ') + mins(r.prep)); if (r.coc) o.push(T('Cocció: ', 'Cocción: ') + mins(r.coc)); if (o.length > n) o.push('');
+    if (r.ing.length) { o.push(T('INGREDIENTS', 'INGREDIENTES')); r.ing.forEach(function (g) { if (g.ap !== ap) { ap = g.ap; if (ap) o.push('', ap + ':'); } var s = Core.show(g, K); o.push('- ' + (s.b ? s.b + ' ' : '') + s.r); }); o.push(''); }
+    if (r.pas.length) { o.push(T('PREPARACIÓ', 'PREPARACIÓN')); r.pas.forEach(function (p, i) { o.push((i + 1) + '. ' + p); }); o.push(''); }
+    if (r.notes) o.push(T('NOTES', 'NOTAS'), r.notes, ''); if (r.font) o.push(T('Font: ', 'Fuente: ') + r.font); return o.join('\n').trim();
+  }
+  function sendMail(r) { location.href = 'mailto:?subject=' + encodeURIComponent(T('Recepta: ', 'Receta: ') + r.nom) + '&body=' + encodeURIComponent(recText(r).replace(/\r?\n/g, '\r\n')); }
+  async function share(r, f) { var d = { title: T('Recepta: ', 'Receta: ') + r.nom, text: recText(r) }; if (f && navigator.canShare && navigator.canShare({ files: [f] })) d.files = [f]; try { await navigator.share(d); } catch (e) { if (e.name !== 'AbortError') sendMail(r); } }
+  function sendMenu(bar, r) {
+    var m = $('#smenu'); if (m) { m.remove(); return; } var f = null; if (r.foto) kvGet('ph:' + r.foto.toLowerCase()).then(function (c) { if (c && c.b) { var t = c.b.type || 'image/jpeg'; f = new File([c.b], Core.norm(r.nom).replace(/[^a-z0-9]+/g, '-') + (t === 'image/png' ? '.png' : '.jpg'), { type: t }); } });
+    bar.appendChild(el('div', { id: 'smenu' }, [el('button', { text: T('Enviar per correu', 'Enviar por correo'), onclick: function () { $('#smenu').remove(); sendMail(r); } }), navigator.share ? el('button', { text: r.foto ? T('Compartir amb la foto…', 'Compartir con la foto…') : T('Compartir…', 'Compartir…'), onclick: function () { $('#smenu').remove(); share(r, f); } }) : null]));
+  }
   function drawRec(tops) {
     var r = cur, R = $('#rec'), dl = el('dl'), base = Core.basePorc(r.porc);
     function row(a, b) { if (b) { dl.appendChild(el('dt', { text: a })); dl.appendChild(typeof b === 'string' ? el('dd', { text: b }) : el('dd', {}, [b])); } }
@@ -186,7 +200,8 @@
     var ol = el('ul', { class: 'steps' }); r.pas.forEach(function (p, i) { ol.appendChild(el('li', { text: p, class: i === step ? 'on' : null, role: 'button', tabindex: '0', onclick: function () { step = step === i ? -1 : i; [].forEach.call(ol.children, function (x, j) { x.className = j === step ? 'on' : ''; }); }, onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.click(); } } })); });
     var L = el('div', { class: 'cl' }, [el('div', { class: 'rhead' }, [img(r.foto), el('div', {}, [el('h1', { text: (r.fav ? '♥ ' : '') + r.nom }), dl])]), el('h2', { text: T('Ingredients', 'Ingredientes') }), ul, Math.abs(K - 1) > 1e-9 ? el('p', { class: 'hint', text: T('Només es recalculen les quantitats en negreta.', 'Solo se recalculan las cantidades en negrita.') }) : null]);
     var C = el('div', { class: 'cr' }, [el('h2', { text: T('Preparació', 'Preparación') }), ol, r.pas.length ? null : el('p', { text: T('Aquesta recepta no té passos.', 'Esta receta no tiene pasos.') }), r.notes ? el('div', { class: 'notes' }, [el('h2', { text: T('Notes', 'Notas') }), r.notes]) : null]);
-    R.replaceChildren(el('div', { class: 'rbar' }, [el('button', { class: 'btn', text: '‹ ' + T('Receptes', 'Recetas'), onclick: function () { if (history.state && history.state.in) history.back(); else location.hash = ''; } }), el('span', { class: 'sp' }), el('button', { class: 'ib', text: 'A−', 'aria-label': T('Lletra més petita', 'Letra más pequeña'), onclick: function () { setFs(-.1); } }), el('button', { class: 'ib', text: 'A+', 'aria-label': T('Lletra més gran', 'Letra más grande'), onclick: function () { setFs(.1); } })]), el('div', { class: 'rbody' }, [L, C]));
+    var sb = el('button', { class: 'ib', 'aria-label': T('Enviar la recepta', 'Enviar la receta'), 'aria-haspopup': 'true', onclick: function (e) { e.stopPropagation(); sendMenu(sb.parentNode, r); } }); sb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.500 7l8.500 6.500L20.500 7"/></svg>';
+    R.replaceChildren(el('div', { class: 'rbar' }, [el('button', { class: 'btn', text: '‹ ' + T('Receptes', 'Recetas'), onclick: function () { if (history.state && history.state.in) history.back(); else location.hash = ''; } }), el('span', { class: 'sp' }), sb, el('button', { class: 'ib', text: 'A−', 'aria-label': T('Lletra més petita', 'Letra más pequeña'), onclick: function () { setFs(-.1); } }), el('button', { class: 'ib', text: 'A+', 'aria-label': T('Lletra més gran', 'Letra más grande'), onclick: function () { setFs(.1); } })]), el('div', { class: 'rbody' }, [L, C]));
     R.hidden = false; document.body.style.overflow = 'hidden'; setFs(0); if (tops) [].forEach.call(R.querySelectorAll('.rbody,.cl,.cr'), function (x, i) { x.scrollTop = tops[i]; });
   }
 
@@ -219,7 +234,7 @@
       el('button', { text: T('Tancar la sessió', 'Cerrar la sesión'), onclick: async function () { if (pending && !confirm(T('Hi ha marques sense desar. Vols sortir igualment?', 'Hay marcas sin guardar. ¿Quieres salir igualmente?'))) return; tok = null; ['tok', 'where', 'marks', 'pend', 'list', 'pkce'].forEach(function (k) { ls(k, null); }); await kvClear(); location.replace(REDIRECT); } }), el('small', { text: 'Cuina ' + VERSION + (h ? ' · ' + T('dades de ', 'datos de ') + h : '') }));
     m.hidden = !m.hidden;
   }
-  $('#mbtn').onclick = function (e) { e.stopPropagation(); menu(); }; document.addEventListener('click', function (e) { if (!$('#menu').contains(e.target)) $('#menu').hidden = true; });
+  document.addEventListener('click', function (e) { var m = $('#smenu'); if (m && !m.contains(e.target)) m.remove(); }); $('#mbtn').onclick = function (e) { e.stopPropagation(); menu(); }; document.addEventListener('click', function (e) { if (!$('#menu').contains(e.target)) $('#menu').hidden = true; });
   $('#tR').onclick = function () { setView('R'); }; $('#tC').onclick = function () { setView('C'); sync(); };
   $('#q').oninput = function () { F.q = this.value; drawGrid(); }; [['#fP', 'p'], ['#fC', 'c'], ['#fL', 'l']].forEach(function (x) { $(x[0]).onchange = function () { F[x[1]] = this.value; this.classList.toggle('on', !!this.value); drawGrid(); }; });
   $('#fF').onclick = function () { F.f = !F.f; this.setAttribute('aria-pressed', F.f); drawGrid(); }; $('#ls').onchange = function () { ls('list', this.value); shop = ''; drawShop(); }; $('#sh').onchange = function () { shop = this.value; drawShop(); }; $('#hd').onclick = function () { hide = !hide; ls('hide', hide ? '1' : null); drawShop(); };
