@@ -207,6 +207,7 @@
     d.lists = table(wb, 'LLISTES').map(function (l) { return { id: l.id, nom: l.nom }; }).reverse();
     d.cats = table(wb, 'CATEGORIES COMPRA').map(function (c) { return { nom: c.nom, img: c.imatge || '' }; });
     d.items = table(wb, 'COMPRES').filter(function (i) { return i.aliment; }).map(function (i) { return { l: i.llista, a: i.aliment, k: key(i.aliment), c: i.categoria || '', q: i.quantitat || '', u: i.mesura || '', m: i.marca || '', b: i.botiga || '', n: i.comentaris || '', on: key(i.agafat) === 'si' }; });
+    d.air = table(wb, 'AIRFRYER').filter(function (a) { return a.menjar; }).map(function (a) { return { n: a.menjar, t: a.temperatura || '', m: a.temps || '', p: a.precal || '', v: a.voltar || '', c: a.comentaris || '', s: norm(a.menjar + ' | ' + (a.comentaris || '')) }; });
     table(wb, 'MOBIL').forEach(function (m) { if (key(m.clau) === 'aplicat') d.applied = parseInt(m.valor, 10) || 0; });
     return d;
   }

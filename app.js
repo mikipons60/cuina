@@ -1,7 +1,7 @@
 /* app.js - Cuina: receptes (consulta) i llista de la compra (només marcar) des d'OneDrive. */
 (function () {
   'use strict';
-  var CFG = window.CUINA_CONFIG, Core = window.CuinaCore, VERSION = 'v1';
+  var CFG = window.CUINA_CONFIG, Core = window.CuinaCore, VERSION = 'v3';
   var G = 'https://graph.microsoft.com/v1.0', SCOPES = 'Files.Read Files.ReadWrite.AppFolder offline_access';
   var AUTH = CFG.authority.replace(/\/$/, ''), REDIRECT = (location.origin + location.pathname).replace(/index\.html$/, ''), MARKS = 'cuina_marques.json';
 
@@ -83,7 +83,7 @@
       if (!D) { var c = await kvGet('data'); if (c && c.d) { D = c.d; etag = c.etag; updated = c.t; show(); } }
       var w = lsj('where'), m = w && await gj('/me/drive/items/' + w.x + '?$select=id,eTag,lastModifiedDateTime,@microsoft.graph.downloadUrl');
       if (!m) { w = await locate(); if (!w) { if (D) throw new Error('404'); askPath(); return; } m = await gj('/me/drive/items/' + w.x + '?$select=id,eTag,lastModifiedDateTime,@microsoft.graph.downloadUrl'); }
-      if (force || !D || m.eTag !== etag) { var b = await (await content(m, '/me/drive/items/' + w.x + '/content')).arrayBuffer(); D = Core.build(await Core.readWorkbook(b)); etag = m.eTag; }
+      if (force || !D || !D.air || m.eTag !== etag) { var b = await (await content(m, '/me/drive/items/' + w.x + '/content')).arrayBuffer(); D = Core.build(await Core.readWorkbook(b)); etag = m.eTag; }
       updated = Date.now(); offline = needLogin = false; await kvSet('data', { d: D, etag: etag, t: updated }); show();
       sync(); photos(w.f);
     } catch (e) {
@@ -148,11 +148,20 @@
     $('#lpath').onsubmit = async function (e) { e.preventDefault(); try { var w = await locatePath($('#lpi').value.trim()); if (w) location.reload(); else askPath(T('En aquesta carpeta no hi ha cap Cuina.xlsx.', 'En esta carpeta no hay ningún Cuina.xlsx.')); } catch (x) { askPath(x.message); } };
   }
   function show() { $('#login').hidden = true; $('#app').hidden = false; document.documentElement.lang = lang; labels(); setView(view); banner(); if (cur) { cur = D.recipes.filter(function (r) { return r.id === cur.id; })[0] || null; } route(true); }
-  function setView(v) { view = v; ls('view', v); $('#vR').hidden = v !== 'R'; $('#vC').hidden = v !== 'C'; $('#tR').toggleAttribute('aria-current', false); [['#tR', 'R'], ['#tC', 'C']].forEach(function (x) { if (x[1] === v) $(x[0]).setAttribute('aria-current', 'page'); else $(x[0]).removeAttribute('aria-current'); }); if (v === 'R') drawGrid(); else drawShop(); }
+  function setView(v) { view = v; ls('view', v); $('#vR').hidden = v !== 'R'; $('#vC').hidden = v !== 'C'; $('#vA').hidden = v !== 'A'; [['#tR', 'R'], ['#tC', 'C'], ['#tA', 'A']].forEach(function (x) { if (x[1] === v) $(x[0]).setAttribute('aria-current', 'page'); else $(x[0]).removeAttribute('aria-current'); }); if (v === 'R') drawGrid(); else if (v === 'A') drawAir(); else drawShop(); }
+  // taula de l'Airfryer
+  function drawAir() {
+    var w = Core.norm($('#aq').value).split(/\s+/).filter(Boolean), all = D.air || [], l = all.filter(function (a) { return w.every(function (x) { return a.s.indexOf(x) >= 0; }); }).sort(function (a, b) { return a.n.localeCompare(b.n, 'ca'); });
+    function yes(v) { return Core.key(v) === 'si'; } function num(v, u) { return /^[\d\s.,\-–a]+$/.test(v) && /\d/.test(v) ? v.replace(/\s*[-–]\s*/g, '–') + u : v; }
+    function tag(v, a, b) { return v ? el('span', { class: 'tg' + (yes(v) ? ' si' : ''), text: yes(v) ? a : Core.key(v) === 'no' ? b : a + ': ' + v }) : null; }
+    $('#acnt').textContent = l.length + (l.length === 1 ? T(' menjar', ' comida') : T(' menjars', ' comidas'));
+    $('#air').replaceChildren.apply($('#air'), l.map(function (a) { return el('div', { class: 'af' }, [el('b', { text: a.n }), el('div', { class: 'av' }, [a.t ? el('span', { text: num(a.t, ' °C') }) : null, a.m ? el('span', { text: num(a.m, ' min') }) : null]), a.p || a.v ? el('div', { class: 'tgs' }, [tag(a.p, T('Preescalfar', 'Precalentar'), T('Sense preescalfar', 'Sin precalentar')), tag(a.v, T('Voltar', 'Dar la vuelta'), T('Sense voltar', 'Sin dar la vuelta'))]) : null, a.c ? el('p', { text: a.c }) : null]); }));
+    if (!l.length) $('#air').appendChild(el('p', { class: 'none', text: all.length ? T('Cap menjar coincideix.', 'Ninguna comida coincide.') : T('La taula encara és buida.', 'La tabla todavía está vacía.') }));
+  }
   function opts(sel, first, vals, cv) { sel.replaceChildren(el('option', { value: '', text: first })); vals.forEach(function (v) { sel.appendChild(el('option', { value: v, text: v })); }); sel.value = cv; if (sel.selectedIndex < 0) sel.value = ''; sel.classList.toggle('on', !!sel.value); return sel.value; }
   function uniq(a) { return a.filter(function (x, i) { return x && a.indexOf(x) === i; }).sort(function (x, y) { return x.localeCompare(y, 'ca'); }); }
   function labels() {
-    $('#tR span').textContent = T('Receptes', 'Recetas'); $('#tC span').textContent = 'Compra'; $('#mbtn').setAttribute('aria-label', T('Menú', 'Menú'));
+    $('#tR span').textContent = T('Receptes', 'Recetas'); $('#tC span').textContent = 'Compra'; $('#tA span').textContent = 'Airfryer'; $('#aq').placeholder = T('Cerca un menjar', 'Busca una comida'); $('#aq').setAttribute('aria-label', $('#aq').placeholder); $('#mbtn').setAttribute('aria-label', T('Menú', 'Menú'));
     $('#q').placeholder = T('Cerca per nom o ingredient', 'Busca por nombre o ingrediente'); $('#q').setAttribute('aria-label', $('#q').placeholder); $('#fF').setAttribute('aria-label', T('Només favorits', 'Solo favoritos')); $('#ls').setAttribute('aria-label', T('Llista', 'Lista'));
     F.p = opts($('#fP'), T('Tots els plats', 'Todos los platos'), uniq(D.recipes.map(function (r) { return r.plat; })), F.p); F.c = opts($('#fC'), T('Categories', 'Categorías'), uniq(D.recipes.map(function (r) { return r.cat; })), F.c); F.l = opts($('#fL'), T('Col·leccions', 'Colecciones'), uniq([].concat.apply([], D.recipes.map(function (r) { return r.cols; }))), F.l);
   }
@@ -235,7 +244,7 @@
     m.hidden = !m.hidden;
   }
   document.addEventListener('click', function (e) { var m = $('#smenu'); if (m && !m.contains(e.target)) m.remove(); }); $('#mbtn').onclick = function (e) { e.stopPropagation(); menu(); }; document.addEventListener('click', function (e) { if (!$('#menu').contains(e.target)) $('#menu').hidden = true; });
-  $('#tR').onclick = function () { setView('R'); }; $('#tC').onclick = function () { setView('C'); sync(); };
+  $('#tR').onclick = function () { setView('R'); }; $('#tC').onclick = function () { setView('C'); sync(); }; $('#tA').onclick = function () { setView('A'); }; $('#aq').oninput = drawAir;
   $('#q').oninput = function () { F.q = this.value; drawGrid(); }; [['#fP', 'p'], ['#fC', 'c'], ['#fL', 'l']].forEach(function (x) { $(x[0]).onchange = function () { F[x[1]] = this.value; this.classList.toggle('on', !!this.value); drawGrid(); }; });
   $('#fF').onclick = function () { F.f = !F.f; this.setAttribute('aria-pressed', F.f); drawGrid(); }; $('#ls').onchange = function () { ls('list', this.value); shop = ''; drawShop(); }; $('#sh').onchange = function () { shop = this.value; drawShop(); }; $('#hd').onclick = function () { hide = !hide; ls('hide', hide ? '1' : null); drawShop(); };
   addEventListener('hashchange', function () { if (location.hash && !(history.state && history.state.in)) history.replaceState({ in: 1 }, ''); if (D) route(false); });

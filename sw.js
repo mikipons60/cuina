@@ -1,5 +1,5 @@
 /* Desa només els fitxers de l'app (no les dades) perquè arrenqui ràpid i sense connexió. */
-var V = 'cuina-v2';
+var V = 'cuina-v3';
 var FILES = ['./', 'index.html', 'style.css', 'config.js', 'core.js', 'app.js', 'manifest.webmanifest'].concat(['acomp', 'airfryer', 'aliments', 'altres', 'amanides', 'aperitiu', 'app-180', 'app-192', 'app-512', 'app-maskable-512', 'arros', 'beguda', 'cafe', 'carns', 'carpeta', 'categories', 'colleccions', 'complements', 'compra', 'congelats', 'conserves', 'dolcos', 'embotits', 'especies', 'favorits', 'fruita', 'galetes', 'gelat', 'generic', 'higiene', 'lactics', 'llegums', 'llista', 'llocs', 'logo', 'neteja', 'nutricio', 'ous', 'pa', 'pasta', 'pastissos', 'peix', 'picar', 'plats', 'postres', 'primer', 'receptes', 'salses', 'segon', 'sense', 'sopa', 'temps', 'thermomix', 'vega', 'verdura', 'webs'].map(function (n) { return 'icons/' + n + '.png'; }));
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(V).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
