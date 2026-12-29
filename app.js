@@ -1,7 +1,7 @@
 /* app.js - Cuina: receptes (consulta) i llista de la compra (només marcar) des d'OneDrive. */
 (function () {
   'use strict';
-  var CFG = window.CUINA_CONFIG, Core = window.CuinaCore, VERSION = 'v3';
+  var CFG = window.CUINA_CONFIG, Core = window.CuinaCore, VERSION = 'v4';
   var G = 'https://graph.microsoft.com/v1.0', SCOPES = 'Files.Read Files.ReadWrite.AppFolder offline_access';
   var AUTH = CFG.authority.replace(/\/$/, ''), REDIRECT = (location.origin + location.pathname).replace(/index\.html$/, ''), MARKS = 'cuina_marques.json';
 
