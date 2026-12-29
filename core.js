@@ -192,7 +192,7 @@
     return out;
   }
   function build(wb) {
-    var d = { recipes: [], lists: [], items: [], cats: [], applied: 0 }, by = {};
+    var d = { recipes: [], lists: [], items: [], cats: [], applied: 0, foods: [], done: {} }, by = {};
     if (!table(wb, 'RECEPTES').length && !table(wb, 'LLISTES').length) throw new Error('RECEPTES');
     table(wb, 'RECEPTES').forEach(function (r) {
       if (!r.nom) return;
@@ -208,7 +208,8 @@
     d.cats = table(wb, 'CATEGORIES COMPRA').map(function (c) { return { nom: c.nom, img: c.imatge || '' }; });
     d.items = table(wb, 'COMPRES').filter(function (i) { return i.aliment; }).map(function (i) { return { l: i.llista, a: i.aliment, k: key(i.aliment), c: i.categoria || '', q: i.quantitat || '', u: i.mesura || '', m: i.marca || '', b: i.botiga || '', n: i.comentaris || '', on: key(i.agafat) === 'si' }; });
     d.air = table(wb, 'AIRFRYER').filter(function (a) { return a.menjar; }).map(function (a) { return { n: a.menjar, t: a.temperatura || '', m: a.temps || '', p: a.precal || '', v: a.voltar || '', c: a.comentaris || '', s: norm(a.menjar + ' | ' + (a.comentaris || '')) }; });
-    table(wb, 'MOBIL').forEach(function (m) { if (key(m.clau) === 'aplicat') d.applied = parseInt(m.valor, 10) || 0; });
+    table(wb, 'MOBIL').forEach(function (m) { if (key(m.clau) === 'aplicat') d.applied = parseInt(m.valor, 10) || 0; else if (/^C\|/.test(m.clau || '')) d.done[m.clau.substring(2)] = parseInt(m.valor, 10) || 0; });
+    d.foods = table(wb, 'ALIMENTS').filter(function (f) { return f.nom; }).map(function (f) { return { a: f.nom, k: key(f.nom), c: f.categoria || '', u: f.mesura || '', m: f.marca || '', b: f.botiga || '' }; });
     return d;
   }
 
@@ -235,6 +236,20 @@
     var o = {}; [a, b].forEach(function (s) { Object.keys(s || {}).forEach(function (l) { Object.keys(s[l] || {}).forEach(function (f) { var e = s[l][f]; if (!e || !(e.t > (applied || 0))) return; o[l] = o[l] || {}; if (!o[l][f] || o[l][f].t < e.t) o[l][f] = { a: !!e.a, t: e.t }; }); }); }); return o;
   }
 
-  var api = { readWorkbook: readWorkbook, build: build, norm: norm, key: key, show: show, basePorc: basePorc, porcText: porcText, merge: merge };
+  // productes afegits, canviats o trets amb el mòbil: per llista i aliment, el més recent guanya; el que el PC ja ha passat a l'Excel s'oblida
+  function mergeChg(a, b, done) {
+    var o = {}; [a, b].forEach(function (s) { Object.keys(s || {}).forEach(function (l) { Object.keys(s[l] || {}).forEach(function (k) { var e = s[l][k]; if (!e || !e.a || !(e.t > ((done || {})[l + '|' + k] || 0))) return; o[l] = o[l] || {}; if (!o[l][k] || o[l][k].t < e.t) o[l][k] = e; }); }); }); return o;
+  }
+  function anyNew(a, b) { return Object.keys(a).some(function (l) { return Object.keys(a[l]).some(function (k) { var e = b && b[l] && b[l][k]; return !e || e.t < a[l][k].t; }); }); }
+  function shopItems(d, chg, l) {
+    var o = d.items.filter(function (i) { return i.l === l; }), c = chg[l] || {};
+    Object.keys(c).forEach(function (k) {
+      var e = c[k]; if (!(e.t > (d.done[l + '|' + k] || 0))) return; var x = -1; o.forEach(function (i, n) { if (i.k === k) x = n; }); if (e.x) { o = o.filter(function (i) { return i.k !== k; }); return; }
+      if (x >= 0) { var z = Object.assign({}, o[x]); z.q = e.q || ''; z.u = e.u || ''; z.n = e.n || ''; o[x] = z; return; }
+      var f = d.foods.filter(function (y) { return y.k === k; })[0]; o.push({ l: l, a: f ? f.a : e.a, k: k, c: f ? f.c : e.c || '', q: e.q || '', u: e.u || '', m: f ? f.m : '', b: f ? f.b : '', n: e.n || '', on: false });
+    }); return o;
+  }
+
+  var api = { mergeChg: mergeChg, anyNew: anyNew, shopItems: shopItems, readWorkbook: readWorkbook, build: build, norm: norm, key: key, show: show, basePorc: basePorc, porcText: porcText, merge: merge };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CuinaCore = api;
 })(typeof self !== 'undefined' ? self : this);

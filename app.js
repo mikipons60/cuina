@@ -1,7 +1,7 @@
-/* app.js - Cuina: receptes (consulta) i llista de la compra (només marcar) des d'OneDrive. */
+/* app.js - Cuina: receptes (consulta) i llista de la compra (marcar i afegir) des d'OneDrive. */
 (function () {
   'use strict';
-  var CFG = window.CUINA_CONFIG, Core = window.CuinaCore, VERSION = 'v4';
+  var CFG = window.CUINA_CONFIG, Core = window.CuinaCore, VERSION = 'v5';
   var G = 'https://graph.microsoft.com/v1.0', SCOPES = 'Files.Read Files.ReadWrite.AppFolder offline_access';
   var AUTH = CFG.authority.replace(/\/$/, ''), REDIRECT = (location.origin + location.pathname).replace(/index\.html$/, ''), MARKS = 'cuina_marques.json';
 
@@ -83,7 +83,7 @@
       if (!D) { var c = await kvGet('data'); if (c && c.d) { D = c.d; etag = c.etag; updated = c.t; show(); } }
       var w = lsj('where'), m = w && await gj('/me/drive/items/' + w.x + '?$select=id,eTag,lastModifiedDateTime,@microsoft.graph.downloadUrl');
       if (!m) { w = await locate(); if (!w) { if (D) throw new Error('404'); askPath(); return; } m = await gj('/me/drive/items/' + w.x + '?$select=id,eTag,lastModifiedDateTime,@microsoft.graph.downloadUrl'); }
-      if (force || !D || !D.air || m.eTag !== etag) { var b = await (await content(m, '/me/drive/items/' + w.x + '/content')).arrayBuffer(); D = Core.build(await Core.readWorkbook(b)); etag = m.eTag; }
+      if (force || !D || !D.foods || m.eTag !== etag) { var b = await (await content(m, '/me/drive/items/' + w.x + '/content')).arrayBuffer(); D = Core.build(await Core.readWorkbook(b)); etag = m.eTag; }
       updated = Date.now(); offline = needLogin = false; await kvSet('data', { d: D, etag: etag, t: updated }); show();
       sync(); photos(w.f);
     } catch (e) {
@@ -112,21 +112,23 @@
   function paint(k) { document.querySelectorAll('img[data-ph]').forEach(function (i) { if (i.getAttribute('data-ph') === k) setImg(i); }); }
 
   // ------------------------------------------------------------------ marques de la compra
-  var marks = lsj('marks') || {}, pending = ls('pend') === '1', syncT = 0, syncing = false;
-  function saveMarks() { ls('marks', JSON.stringify(marks)); ls('pend', pending ? '1' : null); }
+  var marks = lsj('marks') || {}, chg = lsj('chg') || {}, pending = ls('pend') === '1', syncT = 0, syncing = false;
+  function saveMarks() { ls('marks', JSON.stringify(marks)); ls('chg', JSON.stringify(chg)); ls('pend', pending ? '1' : null); }
   function isOn(i) { var e = marks[i.l] && marks[i.l][i.k]; return e && e.t > (D.applied || 0) ? e.a : i.on; }
   function toggle(i) {
     var v = !isOn(i), l = marks[i.l] = marks[i.l] || {}, prev = l[i.k] ? l[i.k].t : 0;
     l[i.k] = { a: v, t: Math.max(Date.now(), prev + 1, (D.applied || 0) + 1) }; pending = true; saveMarks(); clearTimeout(syncT); syncT = setTimeout(sync, 900);
   }
+  function itemsOf(l) { return D.foods ? Core.shopItems(D, chg, l) : D.items.filter(function (i) { return i.l === l; }); }
+  function change(l, k, e) { var o = chg[l] = chg[l] || {}, prev = o[k] ? o[k].t : 0; e.t = Math.max(Date.now(), prev + 1, (D.done[l + '|' + k] || 0) + 1); o[k] = e; pending = true; saveMarks(); clearTimeout(syncT); syncT = setTimeout(sync, 1500); }
   async function sync() {
-    if (syncing || !D) return; syncing = true; var ver = JSON.stringify(marks);
+    if (syncing || !D) return; syncing = true; var ver = JSON.stringify([marks, chg]);
     try {
-      var url = '/me/drive/special/approot:/' + MARKS, m = await gj(url + '?$select=id,eTag,@microsoft.graph.downloadUrl'), rem = {};
-      if (m) try { rem = JSON.parse(await (await content(m, url + ':/content')).text()).marques || {}; } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
-      var now = Core.merge(marks, rem, D.applied), out = JSON.stringify(now);
-      if (pending && out !== JSON.stringify(Core.merge(rem, {}, D.applied))) { var r = await gf(url + ':/content', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ versio: 1, marques: now }) }); if (!r.ok) throw new Error('OneDrive ' + r.status); }
-      if (JSON.stringify(marks) === ver) { pending = false; marks = now; } else { marks = Core.merge(marks, now, D.applied); clearTimeout(syncT); syncT = setTimeout(sync, 600); }
+      var url = '/me/drive/special/approot:/' + MARKS, m = await gj(url + '?$select=id,eTag,@microsoft.graph.downloadUrl'), rem = {}, remC = {};
+      if (m) try { var js = JSON.parse(await (await content(m, url + ':/content')).text()); rem = js.marques || {}; remC = js.canvis || {}; } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+      var now = Core.merge(marks, rem, D.applied), out = JSON.stringify(now), nowC = Core.mergeChg(chg, remC, D.done);
+      if (pending && out !== JSON.stringify(Core.merge(rem, {}, D.applied)) || Core.anyNew(nowC, remC)) { var r = await gf(url + ':/content', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ versio: 1, marques: now, canvis: nowC }) }); if (!r.ok) throw new Error('OneDrive ' + r.status); }
+      if (JSON.stringify([marks, chg]) === ver) { pending = false; marks = now; chg = nowC; } else { marks = Core.merge(marks, now, D.applied); chg = Core.mergeChg(chg, nowC, D.done); clearTimeout(syncT); syncT = setTimeout(sync, 600); }
       saveMarks(); offline = false; if (view === 'C') drawShop();
     } catch (e) { if (e.code === 'NEEDLOGIN') needLogin = true; else offline = true; } finally { syncing = false; banner(); }
   }
@@ -136,11 +138,11 @@
   function banner() {
     var b = $('#banner'); b.onclick = null; b.hidden = !(needLogin || offline);
     if (needLogin) { b.textContent = T('La sessió ha caducat. Toca aquí per tornar a entrar.', 'La sesión ha caducado. Toca aquí para volver a entrar.'); b.onclick = login; }
-    else if (offline) b.textContent = pending ? T("Sense connexió. Les marques es desaran quan en tinguis.", 'Sin conexión. Las marcas se guardarán cuando la tengas.') : T('Sense connexió: es mostren les últimes dades.', 'Sin conexión: se muestran los últimos datos.');
+    else if (offline) b.textContent = pending ? T("Sense connexió. Els canvis es desaran quan en tinguis.", 'Sin conexión. Los cambios se guardarán cuando la tengas.') : T('Sense connexió: es mostren les últimes dades.', 'Sin conexión: se muestran los últimos datos.');
   }
   function showLogin(msg, retry) {
     $('#app').hidden = true; $('#rec').hidden = true; $('#login').hidden = false; $('#lpath').hidden = true; $('#lbtn').hidden = false; $('#lmsg').textContent = msg || '';
-    $('#lhelp').textContent = T("L'app llegeix el teu OneDrive i només pot escriure a la seva pròpia carpeta, on desa què has agafat de la compra.", 'La app lee tu OneDrive y solo puede escribir en su propia carpeta, donde guarda lo que has cogido de la compra.');
+    $('#lhelp').textContent = T("L'app llegeix el teu OneDrive i només pot escriure a la seva pròpia carpeta, on desa els canvis de la llista de la compra.", 'La app lee tu OneDrive y solo puede escribir en su propia carpeta, donde guarda los cambios de la lista de la compra.');
     $('#lbtn').textContent = retry && tok ? T('Torna-ho a provar', 'Volver a intentarlo') : T('Entrar amb Microsoft', 'Entrar con Microsoft'); $('#lbtn').onclick = retry && tok ? function () { location.reload(); } : login;
   }
   function askPath(msg) {
@@ -177,6 +179,8 @@
   var lock = null;
   async function wake(on) { try { if (on && 'wakeLock' in navigator && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', function () { lock = null; }); if (!cur) wake(false); } else if (!on && lock) { var l = lock; lock = null; await l.release(); } } catch (e) { } }
   function route(keep) {
+    var ad = location.hash === '#afegir' && D && D.foods && D.lists.length; if (ad) { if ($('#add').hidden) { view = 'C'; openAdd(); } } else if (!$('#add').hidden) { $('#add').hidden = true; document.body.style.overflow = ''; if (view === 'C') drawShop(); }
+    if (ad) { cur = null; $('#rec').hidden = true; return; }
     var m = /^#r(\d+)$/.exec(location.hash), r = m && D && D.recipes.filter(function (x) { return x.id === m[1]; })[0];
     if (!r) { cur = null; $('#rec').hidden = true; document.body.style.overflow = ''; wake(false); return; }
     if (!keep || !cur || cur.id !== r.id) { K = 1; step = -1; } cur = r; drawRec(); wake(true);
@@ -218,7 +222,7 @@
   function drawShop() {
     var id = ls('list'); if (!D.lists.some(function (l) { return l.id === id; })) id = D.lists.length ? D.lists[0].id : '';
     var S = $('#ls'); S.replaceChildren.apply(S, D.lists.map(function (l) { return el('option', { value: l.id, text: l.nom }); })); S.value = id; S.hidden = !D.lists.length;
-    var all = D.items.filter(function (i) { return i.l === id; }), shops = uniq(all.map(function (i) { return i.b; })); shop = opts($('#sh'), T('Totes les botigues', 'Todas las tiendas'), shops, shop); $('#sh').hidden = shops.length < 1; $('#hd').textContent = T('Amaga els agafats', 'Ocultar los cogidos'); $('#hd').setAttribute('aria-pressed', hide);
+    $('#fab').hidden = !id; $('#fab span').textContent = T('Afegir', 'Añadir'); $('#fab').setAttribute('aria-label', T('Afegir productes a la llista', 'Añadir productos a la lista')); var all = itemsOf(id), shops = uniq(all.map(function (i) { return i.b; })); shop = opts($('#sh'), T('Totes les botigues', 'Todas las tiendas'), shops, shop); $('#sh').hidden = shops.length < 1; $('#hd').textContent = T('Amaga els agafats', 'Ocultar los cogidos'); $('#hd').setAttribute('aria-pressed', hide);
     if (shop) all = all.filter(function (i) { return i.b === shop; });
     var box = $('#items'); box.replaceChildren(); $('#prog').hidden = !all.length; progress(all);
     if (!all.length) { box.appendChild(el('p', { class: 'none', text: D.lists.length ? T('Aquesta llista és buida.', 'Esta lista está vacía.') : T('Encara no hi ha cap llista. Crea-la al programa del PC.', 'Todavía no hay ninguna lista. Créala en el programa del PC.') })); return; }
@@ -236,20 +240,61 @@
     b.onclick = function () { toggle(i); b.setAttribute('aria-checked', String(isOn(i))); progress(all); if (navigator.vibrate) navigator.vibrate(15); if (hide) setTimeout(drawShop, 250); }; return b;
   }
 
+  // --- afegir productes a la llista
+  var UN = [['unitat', 'unitats'], ['gram', 'grams'], ['quilo', 'quilos'], ['litre', 'litres'], ['ml', 'ml'], ['paquet', 'paquets'], ['pot', 'pots'], ['llauna', 'llaunes'], ['ampolla', 'ampolles'], ['bric', 'brics'], ['caixa', 'caixes'], ['bossa', 'bosses'], ['safata', 'safates'], ['manat', 'manats'], ['tall', 'talls'], ['dotzena', 'dotzenes']];
+  function fit(q, u) { var p = UN.filter(function (x) { return x.indexOf(u) >= 0; })[0]; if (!p) return u || ''; var n = parseFloat(String(q).replace(',', '.')); return n > 0 && n <= 1 || /^\d\/\d$/.test(q) ? p[0] : p[1]; }
+  function openAdd() {
+    if (!$('#ls').value) drawShop(); var L = $('#ls').value, A = $('#add'), open = '', name = (D.lists.filter(function (l) { return l.id === L; })[0] || {}).nom || ''; A.hidden = false; document.body.style.overflow = 'hidden';
+    var q = el('input', { type: 'search', autocomplete: 'off', spellcheck: 'false', placeholder: T('Cerca o escriu un producte', 'Busca o escribe un producto'), 'aria-label': T('Cerca o escriu un producte', 'Busca o escribe un producto'), oninput: draw }), cs = el('select', { 'aria-label': T('Categoria', 'Categoría'), onchange: draw }), body = el('div', { class: 'abody' });
+    var cats = D.cats.map(function (c) { return c.nom; }); uniq(D.foods.map(function (f) { return f.c; })).forEach(function (c) { if (cats.indexOf(c) < 0) cats.push(c); }); opts(cs, T('Totes les categories', 'Todas las categorías'), cats, '');
+    A.replaceChildren(el('div', { class: 'rbar' }, [el('button', { class: 'btn', text: '‹ ' + T('Llista', 'Lista'), onclick: function () { if (history.state && history.state.in) history.back(); else location.hash = ''; } }), el('b', { class: 'an', text: name })]), el('div', { class: 'tools' }, [q, cs]), body);
+    function item(k) { return itemsOf(L).filter(function (i) { return i.k === k; })[0]; }
+    function put(f, v) { var i = item(f.k), e = { a: f.a, c: f.c || '', q: i ? i.q : '', u: i ? i.u : f.u || '', n: i ? i.n : '' }; Object.keys(v).forEach(function (h) { e[h] = v[h]; }); e.q = String(e.q).trim().replace('.', ','); if (e.q && /^\d/.test(e.q) && !e.u) e.u = 'unitats'; e.u = fit(e.q, e.u); change(L, f.k, e); }
+    function row(f) {
+      var i = item(f.k), took = i && isOn(i), r = el('div', { class: 'fr' + (i ? ' in' : '') }), redo = function () { var n = row(f); r.replaceWith(n); return n; };
+      var ck = el('span', { class: 'pl', 'aria-hidden': 'true', text: i ? '✓' : '+' });
+      r.appendChild(el('button', { class: 'fh', 'aria-expanded': i ? String(open === f.k) : null, 'aria-label': i ? f.a + ': ' + T('a la llista', 'en la lista') : T('Afegir ', 'Añadir ') + f.a, onclick: function () {
+        var was = open; if (!i) { put(f, {}); var z = item(f.k); if (z && isOn(z)) toggle(z); open = f.k; if (navigator.vibrate) navigator.vibrate(15); } else open = open === f.k ? '' : f.k;
+        redo(); if (was && was !== f.k) { var o = body.querySelector('[data-k="' + was + '"]'); if (o && o.redo) o.redo(); }
+      } }, [ck, el('b', { text: f.a }), el('span', { class: 'qt', text: took ? T('agafat', 'cogido') : i && i.q ? i.q + (i.u ? ' ' + i.u : '') : '' })]));
+      r.setAttribute('data-k', f.k); r.redo = redo;
+      if (i && open === f.k) {
+        var head = r.querySelector('.qt'), upd = function () { var z = item(f.k); if (z) { head.textContent = z.q ? z.q + (z.u ? ' ' + z.u : '') : ''; us.value = unit(z.u); } };
+        var unit = function (u) { var p = UN.filter(function (x) { return x.indexOf(u) >= 0; })[0]; return p ? p[1] : u || ''; };
+        var us = el('select', { onchange: function () { put(f, { u: this.value }); upd(); } }, [el('option', { value: '', text: '—' })].concat(UN.map(function (u) { return el('option', { value: u[1], text: u[1] }); }))); if (i.u && !UN.some(function (x) { return x.indexOf(i.u) >= 0; })) us.appendChild(el('option', { value: i.u, text: i.u })); us.value = unit(i.u);
+        r.appendChild(el('div', { class: 'fp' }, [el('label', {}, [T('Quantitat', 'Cantidad'), el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', value: i.q, oninput: function () { put(f, { q: this.value }); upd(); } })]), el('label', {}, [T('Mesura', 'Medida'), us]),
+          el('label', { class: 'w' }, [T('Comentari', 'Comentario'), el('input', { type: 'text', autocomplete: 'off', value: i.n, oninput: function () { put(f, { n: this.value.trim() }); } })]),
+          el('div', { class: 'w fb2' }, [took ? el('button', { class: 'btn', text: T('Tornar a comprar', 'Volver a comprar'), onclick: function () { var z = item(f.k); if (z && isOn(z)) toggle(z); redo(); } }) : null, el('button', { class: 'btn del', text: T('Treure de la llista', 'Quitar de la lista'), onclick: function () { put(f, { x: true }); open = ''; if (D.foods.some(function (y) { return y.k === f.k; })) redo(); else draw(); } }), el('button', { class: 'btn main', text: T('Fet', 'Hecho'), onclick: function () { open = ''; redo(); } })])]));
+      } return r;
+    }
+    function draw() {
+      var t = q.value.replace(/\s+/g, ' ').trim(), w = Core.norm(t).split(' ').filter(Boolean), k = Core.key(t), extra = itemsOf(L).filter(function (i) { return !D.foods.some(function (f) { return f.k === i.k; }); }).map(function (i) { return { a: i.a, k: i.k, c: i.c, u: i.u }; }), all = D.foods.concat(extra);
+      var l = all.filter(function (f) { var s = Core.norm(f.a); return (!cs.value || f.c === cs.value || w.length) && w.every(function (x) { return s.indexOf(x) >= 0; }); }), kids = [];
+      if (k && !all.some(function (f) { return f.k === k; })) {
+        var nm = t.charAt(0).toUpperCase() + t.slice(1), nc = el('select', { 'aria-label': T('Categoria', 'Categoría') }); opts(nc, T('Sense categoria', 'Sin categoría'), cats, cs.value);
+        kids.push(el('div', { class: 'nw' }, [el('b', { text: T('Producte nou: ', 'Producto nuevo: ') + nm }), nc, el('button', { class: 'btn main', text: T('Afegir', 'Añadir'), onclick: function () { put({ a: nm, k: k, c: nc.value, u: '' }, {}); var z = item(k); if (z && isOn(z)) toggle(z); open = k; draw(); } })]));
+      }
+      var g = {}; l.forEach(function (f) { (g[f.c] = g[f.c] || []).push(f); });
+      Object.keys(g).sort(function (a, b) { var x = cats.indexOf(a), y = cats.indexOf(b); return (x < 0 ? 999 : x) - (y < 0 ? 999 : y); }).forEach(function (c) { kids.push(el('h2', { class: 'grp', text: c || T('Altres', 'Otros') })); g[c].sort(function (a, b) { return a.a.localeCompare(b.a, 'ca'); }).forEach(function (f) { kids.push(row(f)); }); });
+      body.replaceChildren.apply(body, kids); if (this === cs || this === q) body.scrollTop = 0;
+    }
+    draw();
+  }
+
   // --- menú i esdeveniments
   function menu() {
     var m = $('#menu'), h = updated ? new Date(updated).toLocaleString(lang === 'es' ? 'es-ES' : 'ca-ES', { dateStyle: 'short', timeStyle: 'short' }) : '';
     m.replaceChildren(el('button', { text: T('Actualitzar', 'Actualizar'), onclick: function () { m.hidden = true; load(true); } }), el('button', { text: T('Castellano', 'Català'), onclick: function () { lang = lang === 'es' ? 'ca' : 'es'; ls('lang', lang); m.hidden = true; show(); } }),
-      el('button', { text: T('Tancar la sessió', 'Cerrar la sesión'), onclick: async function () { if (pending && !confirm(T('Hi ha marques sense desar. Vols sortir igualment?', 'Hay marcas sin guardar. ¿Quieres salir igualmente?'))) return; tok = null; ['tok', 'where', 'marks', 'pend', 'list', 'pkce'].forEach(function (k) { ls(k, null); }); await kvClear(); location.replace(REDIRECT); } }), el('small', { text: 'Cuina ' + VERSION + (h ? ' · ' + T('dades de ', 'datos de ') + h : '') }));
+      el('button', { text: T('Tancar la sessió', 'Cerrar la sesión'), onclick: async function () { if (pending && !confirm(T('Hi ha canvis sense desar. Vols sortir igualment?', 'Hay cambios sin guardar. ¿Quieres salir igualmente?'))) return; tok = null; ['tok', 'where', 'marks', 'chg', 'pend', 'list', 'pkce'].forEach(function (k) { ls(k, null); }); await kvClear(); location.replace(REDIRECT); } }), el('small', { text: 'Cuina ' + VERSION + (h ? ' · ' + T('dades de ', 'datos de ') + h : '') }));
     m.hidden = !m.hidden;
   }
   document.addEventListener('click', function (e) { var m = $('#smenu'); if (m && !m.contains(e.target)) m.remove(); }); $('#mbtn').onclick = function (e) { e.stopPropagation(); menu(); }; document.addEventListener('click', function (e) { if (!$('#menu').contains(e.target)) $('#menu').hidden = true; });
-  $('#tR').onclick = function () { setView('R'); }; $('#tC').onclick = function () { setView('C'); sync(); }; $('#tA').onclick = function () { setView('A'); }; $('#aq').oninput = drawAir;
+  $('#tR').onclick = function () { setView('R'); }; $('#tC').onclick = function () { setView('C'); sync(); }; $('#fab').onclick = function () { location.hash = 'afegir'; }; $('#tA').onclick = function () { setView('A'); }; $('#aq').oninput = drawAir;
   $('#q').oninput = function () { F.q = this.value; drawGrid(); }; [['#fP', 'p'], ['#fC', 'c'], ['#fL', 'l']].forEach(function (x) { $(x[0]).onchange = function () { F[x[1]] = this.value; this.classList.toggle('on', !!this.value); drawGrid(); }; });
   $('#fF').onclick = function () { F.f = !F.f; this.setAttribute('aria-pressed', F.f); drawGrid(); }; $('#ls').onchange = function () { ls('list', this.value); shop = ''; drawShop(); }; $('#sh').onchange = function () { shop = this.value; drawShop(); }; $('#hd').onclick = function () { hide = !hide; ls('hide', hide ? '1' : null); drawShop(); };
   addEventListener('hashchange', function () { if (location.hash && !(history.state && history.state.in)) history.replaceState({ in: 1 }, ''); if (D) route(false); });
   addEventListener('online', function () { if (D) load(); }); document.addEventListener('visibilitychange', function () { if (document.visibilityState !== 'visible') { if (pending) sync(); return; } if (cur) wake(true); if (D && Date.now() - updated > 20000) load(); });
-  addEventListener('keydown', function (e) { if (e.key === 'Escape' && cur) location.hash = ''; });
+  addEventListener('keydown', function (e) { if (e.key === 'Escape' && (cur || !$('#add').hidden)) location.hash = ''; });
 
   (async function () {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { });
